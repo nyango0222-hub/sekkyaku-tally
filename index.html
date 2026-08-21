@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>接客記録 集計</title>
+<style>
+  :root{
+    --ink:#1F2A44;
+    --paper:#FBFAF7;
+    --card:#FFFFFF;
+    --line:#D9D5CC;
+    --line-strong:#9AA3B2;
+    --tally:#FFE773;
+    --text:#14181F;
+    --muted:#6E7482;
+    --danger:#A33A2A;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--paper);color:var(--text);
+    font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",system-ui,sans-serif;
+    font-size:15px;line-height:1.5;padding:0 0 28px;
+  }
+  .wrap{max-width:560px;margin:0 auto;padding:0 12px}
+
+  header{background:var(--ink);color:#fff;padding:14px 12px;margin-bottom:14px}
+  header .inner{max-width:560px;margin:0 auto;display:flex;align-items:baseline;gap:10px}
+  h1{font-size:16px;margin:0;letter-spacing:.08em;font-weight:600}
+  .sheets{margin-left:auto;font-size:13px;color:#C9D2E4;font-variant-numeric:tabular-nums}
+  .sheets b{color:#fff;font-size:20px;margin:0 3px}
+
+  .card{background:var(--card);border:1px solid var(--line);margin-bottom:14px}
+  .card > h2{margin:0;font-size:12px;font-weight:600;letter-spacing:.12em;background:var(--ink);color:#fff;padding:7px 10px}
+
+  .field{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+  .field label{flex:1;padding:0 12px;font-size:15px}
+  .field .unit{font-size:12px;color:var(--muted);padding-right:10px}
+  .field input{
+    width:112px;border:0;border-left:1px solid var(--line);background:transparent;
+    text-align:center;font-size:24px;padding:14px 0;
+    font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums;color:var(--text);
+  }
+  .field input:focus{outline:2px solid var(--ink);outline-offset:-2px;background:#FFFBE9}
+  .field input::-webkit-outer-spin-button,.field input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  .field input[type=number]{-moz-appearance:textfield}
+  .field.sub label{color:var(--muted);font-size:13.5px}
+
+  .actions{display:flex;gap:8px;padding:10px}
+  .btn{
+    flex:1;border:1px solid var(--ink);background:var(--ink);color:#fff;
+    font-family:inherit;font-size:15px;font-weight:600;padding:15px 8px;cursor:pointer;letter-spacing:.04em;
+  }
+  .btn.ghost{background:transparent;color:var(--ink);flex:0 0 104px;font-size:13.5px}
+  .btn.danger{background:transparent;color:var(--danger);border-color:var(--danger);font-size:13.5px}
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:3px solid var(--line-strong);outline-offset:2px}
+  .btn:disabled{opacity:.35;cursor:default}
+
+  /* 本日の合計 */
+  .total{background:var(--tally);border:1px solid var(--line-strong);padding:2px 0 0}
+  .trow{display:flex;align-items:center;border-bottom:1px solid rgba(0,0,0,.14);padding:9px 12px}
+  .trow:last-child{border-bottom:0}
+  .trow span{flex:1;font-size:14px;color:#3A3616}
+  .trow b{
+    font-size:27px;font-weight:700;min-width:80px;text-align:right;
+    font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums;color:#14181F;
+  }
+
+  .note{margin:0;padding:0 12px 12px;font-size:12px;color:var(--muted);text-align:center}
+
+  .toast{
+    position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(12px);
+    background:var(--ink);color:#fff;padding:10px 18px;font-size:14px;
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:20;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="inner">
+    <h1>接客記録 集計</h1>
+    <span class="sheets">本日 <b id="sheetCount">0</b> 枚</span>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <section class="card">
+    <h2>用紙の合計欄</h2>
+    <div id="fields"></div>
+    <div class="actions">
+      <button class="btn" id="addBtn">この1枚を足す</button>
+      <button class="btn ghost" id="undoBtn">1枚戻す</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>本日の合計</h2>
+    <div class="total" id="total"></div>
+    <div class="actions">
+      <button class="btn danger" id="resetBtn">全データを消す</button>
+    </div>
+    <p class="note">アプリを閉じると合計は自動で0に戻ります</p>
+  </section>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var INPUTS = [
+    { key:"jochu",    label:"常駐",           unit:"H",  sub:false },
+    { key:"koe",      label:"声掛け数",       unit:"回", sub:false },
+    { key:"sekkyaku", label:"接客販売人数",   unit:"回", sub:false },
+    { key:"suisho",   label:"推奨品販売人数", unit:"回", sub:false },
+    { key:"leopin",   label:"レオピン紹介人数", unit:"回", sub:false },
+    { key:"shiin",    label:"試飲会声掛数",   unit:"回", sub:true  }
+  ];
+  // 画面表示＝Excelの並び
+  var OUT = [
+    { label:"常駐時間",       from:"jochu"    },
+    { label:"声掛合計",       from:"koe"      },
+    { label:"声掛人数",       from:"koe"      },
+    { label:"試飲会声掛数",   from:"shiin"    },
+    { label:"接客販売人数",   from:"sekkyaku" },
+    { label:"推奨品販売人数", from:"suisho"   },
+    { label:"レオピン紹介人数", from:"leopin" }
+  ];
+
+  var KEY = "sekkyaku-total-v4";
+  var state = { count:0, sum:{}, last:null };
+  var $ = function(id){ return document.getElementById(id); };
+
+  function zero(){
+    var o = {};
+    INPUTS.forEach(function(f){ o[f.key] = 0; });
+    return o;
+  }
+  function save(){ try{ sessionStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+  function load(){
+    state = { count:0, sum:zero(), last:null };
+    try{
+      var s = sessionStorage.getItem(KEY);
+      if(s){
+        var p = JSON.parse(s);
+        if(p && p.sum){
+          state.count = p.count || 0;
+          state.last = p.last || null;
+          INPUTS.forEach(function(f){ state.sum[f.key] = p.sum[f.key] || 0; });
+        }
+      }
+    }catch(e){}
+  }
+  function toNum(v){ var n = parseInt(v,10); return (isNaN(n) || n < 0) ? 0 : n; }
+
+  function buildFields(){
+    var box = $("fields");
+    box.innerHTML = "";
+    INPUTS.forEach(function(f, i){
+      var row = document.createElement("div");
+      row.className = "field" + (f.sub ? " sub" : "");
+
+      var lb = document.createElement("label");
+      lb.setAttribute("for","in-" + f.key);
+      lb.textContent = f.label;
+
+      var un = document.createElement("span");
+      un.className = "unit";
+      un.textContent = f.unit;
+
+      var el = document.createElement("input");
+      el.id = "in-" + f.key;
+      el.type = "number"; el.inputMode = "numeric"; el.min = "0"; el.placeholder = "0";
+      el.addEventListener("focus", function(){ el.select(); });
+      el.addEventListener("keydown", function(e){
+        if(e.key === "Enter"){
+          e.preventDefault();
+          var next = INPUTS[i+1];
+          if(next){ $("in-" + next.key).focus(); } else { $("addBtn").click(); }
+        }
+      });
+
+      row.appendChild(lb); row.appendChild(un); row.appendChild(el);
+      box.appendChild(row);
+    });
+  }
+
+  function render(){
+    $("sheetCount").textContent = state.count;
+    var box = $("total");
+    box.innerHTML = "";
+    OUT.forEach(function(o){
+      var r = document.createElement("div");
+      r.className = "trow";
+      var s = document.createElement("span"); s.textContent = o.label;
+      var b = document.createElement("b");   b.textContent = state.sum[o.from];
+      r.appendChild(s); r.appendChild(b);
+      box.appendChild(r);
+    });
+    $("undoBtn").disabled = !state.last;
+  }
+
+  function clearForm(){
+    INPUTS.forEach(function(f){ $("in-" + f.key).value = ""; });
+    $("in-" + INPUTS[0].key).focus();
+  }
+
+  function toast(msg){
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._tm);
+    t._tm = setTimeout(function(){ t.classList.remove("show"); }, 1500);
+  }
+
+  $("addBtn").addEventListener("click", function(){
+    var one = {};
+    INPUTS.forEach(function(f){ one[f.key] = toNum($("in-" + f.key).value); });
+    INPUTS.forEach(function(f){ state.sum[f.key] += one[f.key]; });
+    state.count += 1;
+    state.last = one;
+    save(); render(); clearForm();
+    toast(state.count + "枚目を加算");
+  });
+
+  $("undoBtn").addEventListener("click", function(){
+    if(!state.last) return;
+    INPUTS.forEach(function(f){
+      state.sum[f.key] = Math.max(0, state.sum[f.key] - state.last[f.key]);
+    });
+    state.count = Math.max(0, state.count - 1);
+    state.last = null;
+    save(); render();
+    toast("直前の1枚を取り消し");
+  });
+
+  $("resetBtn").addEventListener("click", function(){
+    if(!confirm("本日の合計をすべて0に戻します。よろしいですか？")) return;
+    state = { count:0, sum:zero(), last:null };
+    save(); render(); clearForm();
+    toast("全データを消しました");
+  });
+
+  load();
+  buildFields();
+  render();
+})();
+</script></body></html>
